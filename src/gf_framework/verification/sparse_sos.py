@@ -70,7 +70,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from typing import Callable, List, Optional, Sequence
+from typing import Any, Callable, List, Optional, Sequence
 
 import numpy as np
 
@@ -186,6 +186,18 @@ class SparseDesignConfig:
     # failed at iteration 0. Scoped to the ladder and remargin only: the
     # backward pass keeps ``backward_epsilon``.
     design_epsilon: Optional[float] = None
+    # Opt-in convexity constraint on V (``gf_framework.convexity``, WP5 of
+    # ``research/convex_gf/INTEGRATION_PLAN.md``). None (the default) leaves
+    # every construction below untouched, byte for byte. Otherwise the value
+    # (True, a dict of ``ConvexityConfig`` fields or a ``ConvexityConfig``) is
+    # passed as ``convexity=`` to EVERY JointSOSOptimizer that designs here:
+    # the reweighted-ℓ₁ ladder, the stage-2 remargin and the backward
+    # re-solves. The convexity blocks exist only for solver="MOSEK_DIRECT";
+    # any other solver makes the optimizer raise ``ConvexityUnsupportedError``
+    # (never a silent drop of the constraint). A design-level constraint only:
+    # convexity is proved separately, in exact arithmetic, for the final
+    # rational function (``gf_framework.convexity.prove``).
+    convexity: Optional[Any] = None
 
     def resolved_mu_guard(self) -> str:
         """The effective μ-guard mode, validated ("reject" | "warn" | "off")."""
@@ -521,9 +533,13 @@ def backward_eliminate(
         V_gf=start_V_gf, design_result=start_design_result,
         gate_result=start_gate_result, charge_bound=bound, order=order)
 
+    # Opt-in convexity (``SparseDesignConfig.convexity``): only the design
+    # re-solves get it; the probe above solves nothing. Empty when off.
+    cvx_kw = ({} if cfg.convexity is None else {"convexity": cfg.convexity})
+
     def _solve(support):
         opt = JointSOSOptimizer(weights_r=tuple(weights_r), solver=solver,
-                                verbose=False, **solve_kw)
+                                verbose=False, **solve_kw, **cvx_kw)
         return opt.find_lyapunov_with_dynamics(
             degree_m=degree_m, dynamics_gf=dynamics_gf,
             active_terms=[specs[i] for i in support],
@@ -768,6 +784,11 @@ def design_sparse_lyapunov(
     # construction below is unchanged.
     eps_kw = ({} if cfg.design_epsilon is None
               else {"epsilon": float(cfg.design_epsilon)})
+    # ``SparseDesignConfig.convexity``: likewise empty unless set; when set it
+    # reaches the ladder and the remargin solves (and backward_eliminate reads
+    # it from the same config).
+    if cfg.convexity is not None:
+        eps_kw = {**eps_kw, "convexity": cfg.convexity}
 
     for it in range(cfg.max_reweight_iters):
         opt = JointSOSOptimizer(weights_r=tuple(weights_r), solver=solver,
@@ -793,6 +814,9 @@ def design_sparse_lyapunov(
             "solve_time": res.solve_time, "support": list(support),
             "n_active": len(support), "l1_weighted": l1_val, "solver": solver,
         })
+        if cfg.convexity is not None:   # design-level diagnostics only; off by default
+            out.iterations[-1]["convexity_eps_h_star"] = (
+                (res.convexity or {}).get("eps_h_star"))
         if verbose:
             print(f"  reweight iter {it}: {len(support)}/{len(specs)} active, "
                   f"weighted ℓ₁ = {l1_val:.4g}")
@@ -862,17 +886,26 @@ def design_sparse_lyapunov(
             if res2.feasible and res2.V_gf is not None:
                 V = res2.V_gf
                 design_res = res2
-            elif tuple(sorted(support)) == tuple(sorted(best_support)):
+            elif (tuple(sorted(support)) == tuple(sorted(best_support))
+                  and cfg.convexity is None):
                 V = _pruned_l1_candidate(support)
                 out.message = (f"remargin on {len(support)}-term support "
                                f"infeasible ({res2.solver_status}); "
                                f"returning ℓ₁ candidate")
             else:
+                # With cfg.convexity the pruned ℓ₁ candidate is NOT a fallback:
+                # its small coefficients were zeroed after the solve, so it no
+                # longer satisfies the convexity blocks it was designed under.
                 rejected.append((len(support), "remargin_infeasible"))
                 continue
         else:
             if tuple(sorted(support)) != tuple(sorted(best_support)):
                 continue  # without remargin only the ℓ₁ optimum is materializable
+            if cfg.convexity is not None:
+                # same reason: only a re-designed (remargin) V carries the
+                # convexity constraint (final review 2026-11-18)
+                rejected.append((len(support), "convexity_needs_remargin"))
+                continue
             V = _pruned_l1_candidate(support)
 
         # μ-preservation guard, on the MATERIALIZED candidate (the object the
@@ -970,6 +1003,20 @@ def design_sparse_lyapunov(
             + (f"; {len(rejected)} smaller support(s) rejected ({rejected})"
                if rejected else ""))
         out.message = f"{note}; {summary}" if note else summary
+        out.total_time = time.time() - t0
+        return out
+
+    if cfg.convexity is not None:
+        # With cfg.convexity the pruned ℓ₁ candidate is never returned, also not
+        # as the ungated last resort below: it does not carry the convexity
+        # constraint (its small coefficients were zeroed after the solve).
+        out.support = []
+        out.V_gf = None
+        out.feasible = False
+        out.gated = False
+        out.message = (f"no support certified by the gate or the mu guard "
+                       f"(rejected: {rejected}); under convexity the pruned "
+                       f"ℓ₁ candidate is not returned")
         out.total_time = time.time() - t0
         return out
 

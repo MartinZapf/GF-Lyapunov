@@ -1,0 +1,739 @@
+{
+ "schema": "gf_convex_certificate/1",
+ "claim": "certified convex: the function U below is a strict Lyapunov function of the stated system, gains and disturbance bound (decrease record, proved by verify_certificate.py) and U is convex on R^n (convexity record, proved by verify_convexity.py); both proofs are exact and about the identical rational function. Valid only when verify_convex_certificate.py reports CONVEX CERTIFICATE VERIFIED.",
+ "decrease_record": {
+  "file": "sta_sta_d1_m7_fixedV_delta1.record.json.gz",
+  "sha256": "ed65cddcfdb11208a1e9e7dfd42484ac3227caf998d2c00b9109535f55a5ed89",
+  "content_sha256": "dc4d3ecf0940eeed09b791cdf84beeb814fc0e08c9c7ee4d4ebcc74944816a8b",
+  "schema_version": "gf-certificate-record/2",
+  "grams_file": "sta_sta_d1_m7_fixedV_delta1.grams.json.gz"
+ },
+ "binding": {
+  "system": "sta",
+  "rational_gains": {
+   "k1": "3/2",
+   "k2": "11/10"
+  },
+  "brackets": {},
+  "box": null,
+  "delta0_exact": "1",
+  "nominal": false,
+  "channel": 1
+ },
+ "function": {
+  "weights": [
+   "2",
+   "1"
+  ],
+  "degree": "7",
+  "terms": [
+   {
+    "coefficient": "801/32768",
+    "exponents": [
+     "0",
+     "7"
+    ],
+    "types": [
+     "abs",
+     "abs"
+    ]
+   },
+   {
+    "coefficient": "-23609/65536",
+    "exponents": [
+     "1",
+     "5"
+    ],
+    "types": [
+     "signed",
+     "signed"
+    ]
+   },
+   {
+    "coefficient": "24391/32768",
+    "exponents": [
+     "3/2",
+     "4"
+    ],
+    "types": [
+     "abs",
+     "abs"
+    ]
+   },
+   {
+    "coefficient": "38097/65536",
+    "exponents": [
+     "3/2",
+     "4"
+    ],
+    "types": [
+     "signed",
+     "signed"
+    ]
+   },
+   {
+    "coefficient": "-22345/65536",
+    "exponents": [
+     "2",
+     "3"
+    ],
+    "types": [
+     "abs",
+     "abs"
+    ]
+   },
+   {
+    "coefficient": "-118259/65536",
+    "exponents": [
+     "2",
+     "3"
+    ],
+    "types": [
+     "signed",
+     "signed"
+    ]
+   },
+   {
+    "coefficient": "59867/32768",
+    "exponents": [
+     "5/2",
+     "2"
+    ],
+    "types": [
+     "abs",
+     "abs"
+    ]
+   },
+   {
+    "coefficient": "5321/16384",
+    "exponents": [
+     "5/2",
+     "2"
+    ],
+    "types": [
+     "signed",
+     "signed"
+    ]
+   },
+   {
+    "coefficient": "-27531/16384",
+    "exponents": [
+     "3",
+     "1"
+    ],
+    "types": [
+     "signed",
+     "signed"
+    ]
+   },
+   {
+    "coefficient": "1",
+    "exponents": [
+     "7/2",
+     "0"
+    ],
+    "types": [
+     "abs",
+     "abs"
+    ]
+   }
+  ]
+ },
+ "function_sha256": "fdd9f90f2b853324858c4af0c1caa3c2d6296aac865fdf79fb30f0fe9ab28825",
+ "convexity_record": {
+  "schema": "cvx_cert/1",
+  "U": {
+   "weights": [
+    "2",
+    "1"
+   ],
+   "degree": "7",
+   "terms": [
+    {
+     "coefficient": "801/32768",
+     "exponents": [
+      "0",
+      "7"
+     ],
+     "types": [
+      "abs",
+      "abs"
+     ]
+    },
+    {
+     "coefficient": "-23609/65536",
+     "exponents": [
+      "1",
+      "5"
+     ],
+     "types": [
+      "signed",
+      "signed"
+     ]
+    },
+    {
+     "coefficient": "24391/32768",
+     "exponents": [
+      "3/2",
+      "4"
+     ],
+     "types": [
+      "abs",
+      "abs"
+     ]
+    },
+    {
+     "coefficient": "38097/65536",
+     "exponents": [
+      "3/2",
+      "4"
+     ],
+     "types": [
+      "signed",
+      "signed"
+     ]
+    },
+    {
+     "coefficient": "-22345/65536",
+     "exponents": [
+      "2",
+      "3"
+     ],
+     "types": [
+      "abs",
+      "abs"
+     ]
+    },
+    {
+     "coefficient": "-118259/65536",
+     "exponents": [
+      "2",
+      "3"
+     ],
+     "types": [
+      "signed",
+      "signed"
+     ]
+    },
+    {
+     "coefficient": "59867/32768",
+     "exponents": [
+      "5/2",
+      "2"
+     ],
+     "types": [
+      "abs",
+      "abs"
+     ]
+    },
+    {
+     "coefficient": "5321/16384",
+     "exponents": [
+      "5/2",
+      "2"
+     ],
+     "types": [
+      "signed",
+      "signed"
+     ]
+    },
+    {
+     "coefficient": "-27531/16384",
+     "exponents": [
+      "3",
+      "1"
+     ],
+     "types": [
+      "signed",
+      "signed"
+     ]
+    },
+    {
+     "coefficient": "1",
+     "exponents": [
+      "7/2",
+      "0"
+     ],
+     "types": [
+      "abs",
+      "abs"
+     ]
+    }
+   ]
+  },
+  "input_notes": [
+   "U read exactly from the decrease record sta_sta_d1_m7_fixedV_delta1.record.json.gz"
+  ],
+  "mu": [
+   4,
+   2
+  ],
+  "mu_rule": "mu = kappa*r with minimal kappa = 2",
+  "even": true,
+  "symmetry": "even",
+  "orthant_groups": [
+   [
+    [
+     1,
+     1
+    ],
+    [
+     -1,
+     -1
+    ]
+   ],
+   [
+    [
+     1,
+     -1
+    ],
+    [
+     -1,
+     1
+    ]
+   ]
+  ],
+  "orthants": [
+   {
+    "s": [
+     1,
+     1
+    ],
+    "multiplier_k": 0,
+    "blocks": [
+     {
+      "basis": [
+       [
+        0,
+        [
+         4,
+         3
+        ]
+       ],
+       [
+        0,
+        [
+         6,
+         1
+        ]
+       ],
+       [
+        1,
+        [
+         0,
+         7
+        ]
+       ],
+       [
+        1,
+        [
+         2,
+         5
+        ]
+       ],
+       [
+        1,
+        [
+         4,
+         3
+        ]
+       ]
+      ],
+      "gram": [
+       [
+        "98859/131072",
+        "-3744597/2621440",
+        "-84627/131072",
+        "3836151/4194304",
+        "51631/1048576"
+       ],
+       [
+        "-3744597/2621440",
+        "1618825/524288",
+        "5527487/4194304",
+        "-2012045/1048576",
+        "-296707/3145728"
+       ],
+       [
+        "-84627/131072",
+        "5527487/4194304",
+        "16821/16384",
+        "-1360695/1048576",
+        "110449/1048576"
+       ],
+       [
+        "3836151/4194304",
+        "-2012045/1048576",
+        "-1360695/1048576",
+        "1281603/524288",
+        "-15707/32768"
+       ],
+       [
+        "51631/1048576",
+        "-296707/3145728",
+        "110449/1048576",
+        "-15707/32768",
+        "560677/1572864"
+       ]
+      ]
+     },
+     {
+      "basis": [
+       [
+        0,
+        [
+         3,
+         4
+        ]
+       ],
+       [
+        0,
+        [
+         5,
+         2
+        ]
+       ],
+       [
+        0,
+        [
+         7,
+         0
+        ]
+       ],
+       [
+        1,
+        [
+         1,
+         6
+        ]
+       ],
+       [
+        1,
+        [
+         3,
+         4
+        ]
+       ],
+       [
+        1,
+        [
+         5,
+         2
+        ]
+       ]
+      ],
+      "gram": [
+       [
+        "260637/262144",
+        "-661275/262144",
+        "6303501/5242880",
+        "-151463/131072",
+        "9889675/4194304",
+        "-1063489/1048576"
+       ],
+       [
+        "-661275/262144",
+        "22338393/2621440",
+        "-6904777/1048576",
+        "14108223/4194304",
+        "-4180697/524288",
+        "1775401/393216"
+       ],
+       [
+        "6303501/5242880",
+        "-6904777/1048576",
+        "35/4",
+        "-2112687/1048576",
+        "19937819/3145728",
+        "-82593/16384"
+       ],
+       [
+        "-151463/131072",
+        "14108223/4194304",
+        "-2112687/1048576",
+        "1360695/524288",
+        "-1292373/262144",
+        "2335489/1048576"
+       ],
+       [
+        "9889675/4194304",
+        "-4180697/524288",
+        "19937819/3145728",
+        "-1292373/262144",
+        "6507519/524288",
+        "-20807653/3145728"
+       ],
+       [
+        "-1063489/1048576",
+        "1775401/393216",
+        "-82593/16384",
+        "2335489/1048576",
+        "-20807653/3145728",
+        "70509/16384"
+       ]
+      ]
+     }
+    ],
+    "lambda_float": 0.07505050243976331,
+    "block_sizes": [
+     5,
+     6
+    ]
+   },
+   {
+    "s": [
+     1,
+     -1
+    ],
+    "multiplier_k": 0,
+    "blocks": [
+     {
+      "basis": [
+       [
+        0,
+        [
+         4,
+         3
+        ]
+       ],
+       [
+        0,
+        [
+         6,
+         1
+        ]
+       ],
+       [
+        1,
+        [
+         0,
+         7
+        ]
+       ],
+       [
+        1,
+        [
+         2,
+         5
+        ]
+       ],
+       [
+        1,
+        [
+         4,
+         3
+        ]
+       ]
+      ],
+      "gram": [
+       [
+        "1251907/393216",
+        "670629/1310720",
+        "1773613/1048576",
+        "-753369/1048576",
+        "6653013/2621440"
+       ],
+       [
+        "670629/1310720",
+        "3750917/786432",
+        "87793/262144",
+        "2038829/1310720",
+        "176865/65536"
+       ],
+       [
+        "1773613/1048576",
+        "87793/262144",
+        "16821/16384",
+        "-617423/1048576",
+        "1716371/1048576"
+       ],
+       [
+        "-753369/1048576",
+        "2038829/1310720",
+        "-617423/1048576",
+        "1264637/524288",
+        "-3647987/2621440"
+       ],
+       [
+        "6653013/2621440",
+        "176865/65536",
+        "1716371/1048576",
+        "-3647987/2621440",
+        "2612077/524288"
+       ]
+      ]
+     },
+     {
+      "basis": [
+       [
+        0,
+        [
+         3,
+         4
+        ]
+       ],
+       [
+        0,
+        [
+         5,
+         2
+        ]
+       ],
+       [
+        0,
+        [
+         7,
+         0
+        ]
+       ],
+       [
+        1,
+        [
+         1,
+         6
+        ]
+       ],
+       [
+        1,
+        [
+         3,
+         4
+        ]
+       ],
+       [
+        1,
+        [
+         5,
+         2
+        ]
+       ]
+      ],
+      "gram": [
+       [
+        "32055/262144",
+        "-100939/786432",
+        "469871/5242880",
+        "115107/1048576",
+        "-186557/1048576",
+        "68259/1310720"
+       ],
+       [
+        "-100939/786432",
+        "11615113/2621440",
+        "4178011/1572864",
+        "807257/524288",
+        "7758963/2621440",
+        "809291/524288"
+       ],
+       [
+        "469871/5242880",
+        "4178011/1572864",
+        "35/4",
+        "549151/327680",
+        "1713789/524288",
+        "82593/16384"
+       ],
+       [
+        "115107/1048576",
+        "807257/524288",
+        "549151/327680",
+        "617423/524288",
+        "49777/65536",
+        "2552913/2621440"
+       ],
+       [
+        "-186557/1048576",
+        "7758963/2621440",
+        "1713789/524288",
+        "49777/65536",
+        "1829737/655360",
+        "1991795/1048576"
+       ],
+       [
+        "68259/1310720",
+        "809291/524288",
+        "82593/16384",
+        "2552913/2621440",
+        "1991795/1048576",
+        "49225/16384"
+       ]
+      ]
+     }
+    ],
+    "lambda_float": 0.07504939343983102,
+    "block_sizes": [
+     5,
+     6
+    ]
+   }
+  ],
+  "attempts": [
+   {
+    "s": [
+     1,
+     1
+    ],
+    "multiplier_k": 0,
+    "n_monomials_T": 15,
+    "basis_size": 11,
+    "block_sizes": [
+     5,
+     6
+    ],
+    "sdp": {
+     "status": "optimal",
+     "solver": "CLARABEL (after SolverError)",
+     "seconds": 0.014309275999949023,
+     "n_constraints": 16
+    },
+    "lambda_float": 0.07505050243976331,
+    "status": "certified",
+    "rounding_bits": 20,
+    "seconds": 0.01983703800033254,
+    "seconds_setup": 0.0028871110002910427,
+    "seconds_exact": 0.0008694719999766676
+   },
+   {
+    "s": [
+     1,
+     -1
+    ],
+    "multiplier_k": 0,
+    "n_monomials_T": 15,
+    "basis_size": 11,
+    "block_sizes": [
+     5,
+     6
+    ],
+    "sdp": {
+     "status": "optimal",
+     "solver": "CLARABEL (after SolverError)",
+     "seconds": 0.008157573000062257,
+     "n_constraints": 16
+    },
+    "lambda_float": 0.07504939343983102,
+    "status": "certified",
+    "rounding_bits": 20,
+    "seconds": 0.012497514000187948,
+    "seconds_setup": 0.0020714510001198505,
+    "seconds_exact": 0.000994374000129028
+   }
+  ],
+  "status": "CERTIFIED",
+  "timing_seconds": 0.03328786400015815
+ },
+ "provenance": {
+  "package": "gf_framework",
+  "package_version": "1.0.0",
+  "created_utc": "2026-11-18T22:52:34.004232+00:00",
+  "prover": {
+   "module": "gf_framework.convexity.prove",
+   "max_k": 2,
+   "solver": "MOSEK",
+   "diagnosis": true
+  },
+  "prover_status": "CERTIFIED",
+  "prover_time_s": 0.03328786400015815,
+  "producer": "gf_framework.convexity.stage.run_convexity_stage"
+ }
+}

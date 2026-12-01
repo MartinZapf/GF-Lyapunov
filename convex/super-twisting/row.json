@@ -1,0 +1,124 @@
+{
+ "system": "sta",
+ "certified": true,
+ "degree_used": 7,
+ "n_terms": 10,
+ "method": "design_convex_clarabel.py (Clarabel design with a convexity block)",
+ "delta0": "1",
+ "weights_r": [
+  2,
+  1
+ ],
+ "V_terms": [
+  {
+   "coefficient": 1.0,
+   "exponents": [
+    "7/2",
+    "0"
+   ],
+   "term_types": [
+    "abs",
+    "abs"
+   ]
+  },
+  {
+   "coefficient": 0.024444580078125,
+   "exponents": [
+    "0",
+    "7"
+   ],
+   "term_types": [
+    "abs",
+    "abs"
+   ]
+  },
+  {
+   "coefficient": -1.68035888671875,
+   "exponents": [
+    "3",
+    "1"
+   ],
+   "term_types": [
+    "signed",
+    "signed"
+   ]
+  },
+  {
+   "coefficient": 1.826995849609375,
+   "exponents": [
+    "5/2",
+    "2"
+   ],
+   "term_types": [
+    "abs",
+    "abs"
+   ]
+  },
+  {
+   "coefficient": 0.32476806640625,
+   "exponents": [
+    "5/2",
+    "2"
+   ],
+   "term_types": [
+    "signed",
+    "signed"
+   ]
+  },
+  {
+   "coefficient": -0.3409576416015625,
+   "exponents": [
+    "2",
+    "3"
+   ],
+   "term_types": [
+    "abs",
+    "abs"
+   ]
+  },
+  {
+   "coefficient": -1.8044891357421875,
+   "exponents": [
+    "2",
+    "3"
+   ],
+   "term_types": [
+    "signed",
+    "signed"
+   ]
+  },
+  {
+   "coefficient": 0.744354248046875,
+   "exponents": [
+    "3/2",
+    "4"
+   ],
+   "term_types": [
+    "abs",
+    "abs"
+   ]
+  },
+  {
+   "coefficient": 0.5813140869140625,
+   "exponents": [
+    "3/2",
+    "4"
+   ],
+   "term_types": [
+    "signed",
+    "signed"
+   ]
+  },
+  {
+   "coefficient": -0.3602447509765625,
+   "exponents": [
+    "1",
+    "5"
+   ],
+   "term_types": [
+    "signed",
+    "signed"
+   ]
+  }
+ ]
+}

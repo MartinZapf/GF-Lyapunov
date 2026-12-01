@@ -191,12 +191,26 @@ class GFDiscoveryResult:
     design_epsilon_requested: Optional[float] = None
     v_normalization: Optional[dict] = None
     epsilon_rungs: list = field(default_factory=list)
+    # Opt-in convexity (``discover_gf(convex=...)``): ``None`` unless the
+    # design was posed with the convexity blocks. Then
+    # ``{"design": <JointSOSResult.convexity of the accepted design>,
+    #   "applies_to_returned_V": bool, "config": {...}, "note": str}``.
+    # Design-level diagnostics only: the returned V is "designed with the
+    # convexity constraint", not proved convex. The exact proof is
+    # ``gf_framework.convexity.stage`` / ``certify_gain_point.py --convex``.
+    convexity: Optional[dict] = None
+
+
+def _convex_kw(convex) -> dict:
+    """``{"convexity": convex}`` when convexity is on, else ``{}`` (so the default
+    construction of ``JointSOSOptimizer`` is literally the historical one)."""
+    return {} if convex is None or convex is False else {"convexity": convex}
 
 
 def _design_full_library(weights_r, m, terms, dynamics_gf, solver, verbose,
                          dynamics_gf_vertices=None, allow_fallback=True,
                          degree_attempts: Optional[list] = None,
-                         design_out: Optional[dict] = None):
+                         design_out: Optional[dict] = None, convex=None):
     """Solve the joint V+W SOS problem over the FULL C¹ term library.
 
     Standard SOS *designs* the coefficients; returns the proposed V (re-gated by
@@ -222,7 +236,8 @@ def _design_full_library(weights_r, m, terms, dynamics_gf, solver, verbose,
     (P2-11), and ``epsilon`` is the margin those Grams witness.
     """
     opt = JointSOSOptimizer(weights_r=weights_r, solver=solver, verbose=False,
-                            allow_solver_fallback=allow_fallback)
+                            allow_solver_fallback=allow_fallback,
+                            **_convex_kw(convex))
     if design_out is not None:
         design_out["result"] = None
         design_out["epsilon"] = float(opt.epsilon)
@@ -261,6 +276,7 @@ def _design_rungs(
     degree_attempts: Optional[list] = None,
     epsilon_ladder: Optional[Sequence[float]] = None,
     normalize: bool = True,
+    convex=None,
 ) -> Iterator[EpsilonRung]:
     """The design proposals to offer the gate at ONE degree (WP P5-02).
 
@@ -282,7 +298,8 @@ def _design_rungs(
             weights_r, m, terms, dynamics_gf, solver, verbose,
             dynamics_gf_vertices=dynamics_gf_vertices,
             allow_fallback=allow_fallback, degree_attempts=degree_attempts,
-            design_out=design_out)
+            design_out=design_out,
+            **({} if convex is None else {"convex": convex}))
         result = design_out.get("result")
         eps = design_out.get("epsilon")
         entries = list(getattr(result, "gram_certificates", None) or []) or None
@@ -299,7 +316,8 @@ def _design_rungs(
         return
 
     opt = JointSOSOptimizer(weights_r=weights_r, solver=solver, verbose=False,
-                            allow_solver_fallback=allow_fallback)
+                            allow_solver_fallback=allow_fallback,
+                            **_convex_kw(convex))
     for rung in opt.iter_designs_over_epsilons(
             epsilon_ladder, normalize=normalize,
             degree_m=m, dynamics_gf=dynamics_gf, active_terms=list(terms),
@@ -366,6 +384,7 @@ def discover_gf(
     gate_fallback: bool = True,
     epsilon_ladder: Optional[Sequence[float]] = None,
     v_normalization: bool = True,
+    convex=None,
 ) -> GFDiscoveryResult:
     """Run paper-machinery GF-SOS discovery for one controller.
 
@@ -430,7 +449,34 @@ def discover_gf(
     ``verification.v_normalization``); it changes the numeric margin, which is
     why the bundle and ``design_epsilon`` move with it. It is a measured no-op
     on all twelve nominal rows at the shipped 1e-4 margin.
+
+    ``convex`` (opt-in, default ``None`` = off and the historical path
+    unchanged): ``True``, a dict of ``ConvexityConfig`` fields or a
+    ``gf_framework.convexity.ConvexityConfig``. Every design is then posed with
+    the convexity blocks (``JointSOSOptimizer(convexity=...)``); a design solver
+    other than ``MOSEK_DIRECT`` and ``sparsify`` other than ``"none"`` raise
+    ``ConvexityUnsupportedError`` (the sparse redesign carries no convexity
+    blocks). The accepted design's diagnostics are returned in
+    ``result.convexity``. This designs WITH THE CONVEXITY CONSTRAINT; it does not
+    prove convexity. The exact proof of convexity of the final rational
+    function is ``gf_framework.convexity.stage.run_convexity_stage`` on the
+    emitted decrease record, i.e. ``scripts/certify_gain_point.py --convex``.
     """
+    if convex is not None and convex is not False:
+        from ..convexity.block import ConvexityConfig
+        from ..convexity.errors import ConvexityUnsupportedError
+        convex = ConvexityConfig.from_any(convex)
+        if _normalize_solver_name(solver) != "MOSEK_DIRECT":
+            raise ConvexityUnsupportedError(
+                f"discover_gf(convex=...) needs solver='MOSEK_DIRECT', got "
+                f"{solver!r}: the convexity blocks are posed only in the "
+                f"Task-API encoding of the joint design")
+        if sparsify != "none":
+            raise ConvexityUnsupportedError(
+                f"discover_gf(convex=..., sparsify={sparsify!r}) is not "
+                f"supported: the sparse redesign carries no convexity blocks")
+    else:
+        convex = None
     t0 = time.time()
     gate_solver = gate_solver or ("MOSEK" if _normalize_solver_name(solver)
                                   == "MOSEK_DIRECT" else solver)
@@ -499,7 +545,8 @@ def discover_gf(
                 dynamics_gf_vertices=getattr(spec, "dynamics_gf_vertices", None),
                 allow_fallback=design_fallback,
                 degree_attempts=out.degree_attempts,
-                epsilon_ladder=ladder, normalize=v_normalization):
+                epsilon_ladder=ladder, normalize=v_normalization,
+                **({} if convex is None else {"convex": convex})):
             if ladder is not None:
                 out.epsilon_rungs.append({"degree": m, **rung.as_record()})
             V_proposal: Optional[GeneralizedForm] = rung.V_gf
@@ -553,6 +600,25 @@ def discover_gf(
                 continue
 
             V = cert.V_gf if cert.V_gf is not None else V_proposal
+            if convex is not None and V is not V_proposal:
+                # The strict gate re-designed V on its own optimizer, which does
+                # not carry the convexity constraint. A function without the
+                # constraint is never returned when convexity was requested
+                # (final review 2026-11-18): typed negative at this degree.
+                entry = {
+                    "degree": m, "status": "convexity_constraint_lost_in_gate",
+                    "message": "the strict gate returned a re-designed V that was "
+                               "not designed with the convexity constraint; "
+                               "refused under convex=...",
+                }
+                if ladder is not None:
+                    entry["epsilon"] = float(rung.epsilon)
+                out.degree_attempts.append(entry)
+                if verbose:
+                    print(f"[{spec.name}] m={m}: gate re-designed V without the "
+                          f"convexity constraint; refused")
+                n_attempts_before = len(out.degree_attempts)
+                continue
             out.n_terms_dense = len(V.terms)
 
             # Optional sparsification: same library, same gate. The dense
@@ -595,6 +661,17 @@ def discover_gf(
                 rung.result, V, V_proposal,
                 entries=rung.gram_certificates, refusal=rung.bundle_reason)
 
+            if convex is not None:
+                out.convexity = {
+                    "design": getattr(rung.result, "convexity", None),
+                    "applies_to_returned_V": V is V_proposal,
+                    "config": convex.as_dict(),
+                    "note": ("designed with the convexity constraint (design-level "
+                             "diagnostics); not a proof of convexity. A V that "
+                             "the strict gate re-designed without the constraint "
+                             "is refused before this point, so "
+                             "applies_to_returned_V is always true."),
+                }
             out.certified = True
             out.path = "gf_sos"
             out.method = method

@@ -627,6 +627,13 @@ class JointSOSResult:
     # Grams reassembled onto the full basis) and every gate downstream is
     # unreduced, exactly as for ``parity_reduction``.
     y_parity: Optional[dict] = None
+    # Diagnostics of the opt-in convexity blocks (``gf_framework.convexity``):
+    # ``None`` unless the optimizer was built with ``convexity=...``. Then the
+    # record of ``convexity.block.solve_with_convexity`` (configuration,
+    # orthant classes, block sizes, maximal and applied margin, statuses).
+    # Design-side information only: it is not a proof of convexity and not
+    # part of the Gram bundle or its hash.
+    convexity: Optional[dict] = None
 
     def __post_init__(self):
         if self.solver_attempts is None:
@@ -1336,6 +1343,7 @@ class JointSOSOptimizer:
         design_screen_budget: str = "achieved",
         design_screen_residual: str = "dense",
         objective: str = "auto",
+        convexity: Optional[Any] = None,
     ):
         """
         Initialize Joint SOS Optimizer.
@@ -1501,6 +1509,16 @@ class JointSOSOptimizer:
                 decision of P2-02 does. The flag changes NO default and no
                 acceptance criterion; it changes which optimal V the designer
                 proposes, and every proposal is still re-gated.
+            convexity: Opt-in convexity constraint on V (default ``None`` =
+                off; nothing changes and ``gf_framework.convexity`` is not
+                imported). ``True``, a dict of ``ConvexityConfig`` fields or a
+                ``ConvexityConfig`` appends, to the MOSEK_DIRECT design only,
+                one SOS block per orthant class requiring the scaled Hessian
+                form of V to be SOS with a margin. The design Gram bundle is
+                unaffected (V and W entries only). The design does not prove
+                convexity; ``gf_framework.convexity.prove`` does, exactly, for
+                the final rational function. Any other solver raises
+                ``ConvexityUnsupportedError``.
         """
         if not CVXPY_AVAILABLE:
             raise ImportError("CVXPY not installed. Run: pip install cvxpy")
@@ -1555,6 +1573,23 @@ class JointSOSOptimizer:
         self.design_screen_budget = resolve_budget_policy(design_screen_budget)
         self.design_screen_residual = resolve_residual_model(
             design_screen_residual)
+        # Opt-in convexity constraint on V (``gf_framework.convexity``; see
+        # research/convex_gf/INTEGRATION_PLAN.md). ``None``/``False`` (the
+        # default) leaves every code path of this class as it was and never
+        # imports the subpackage. Otherwise: ``True``, a dict of
+        # ``ConvexityConfig`` fields, or a ``ConvexityConfig``. The blocks
+        # exist only in the MOSEK_DIRECT encoding, so any other backend is a
+        # typed refusal, never a design without the constraint.
+        self.convexity = None
+        if convexity is not None and convexity is not False:
+            from ..convexity.block import ConvexityConfig
+            from ..convexity.errors import ConvexityUnsupportedError
+            self.convexity = ConvexityConfig.from_any(convexity)
+            if self.convexity is not None and self.solver != 'MOSEK_DIRECT':
+                raise ConvexityUnsupportedError(
+                    f"convexity needs solver='MOSEK_DIRECT', got "
+                    f"{self.solver!r}: the convexity blocks are posed only "
+                    f"in the Task-API encoding of the joint design")
 
     def _solve_problem(
         self,
@@ -1747,6 +1782,13 @@ class JointSOSOptimizer:
         Returns:
             JointSOSResult with coefficients if feasible
         """
+        if self.convexity is not None:
+            # This V-only CVXPY design has no convexity blocks; refusing is the
+            # only way not to return a design without the requested constraint.
+            from ..convexity.errors import ConvexityUnsupportedError
+            raise ConvexityUnsupportedError(
+                "find_lyapunov (V > 0 only) does not pose the convexity "
+                "constraint; use find_lyapunov_with_dynamics")
         start_time = time.time()
 
         # Step 1: Get term structure
@@ -2943,6 +2985,21 @@ class JointSOSOptimizer:
             )
             if direct_result is not None:
                 return direct_result
+            if self.convexity is not None:
+                # The CVXPY path below does not pose the convexity blocks; a
+                # fallback would return a design WITHOUT the constraint.
+                return JointSOSResult(
+                    feasible=False,
+                    solver_status="convexity_needs_MOSEK_DIRECT",
+                    solver_requested=self.solver,
+                    solver_used="",
+                    solver_fallback_used=False,
+                    message="MOSEK_DIRECT did not return a design and the "
+                            "convexity constraint has no CVXPY encoding; no "
+                            "fallback is taken",
+                    solve_time=time.time() - start_time,
+                    term_specs=term_specs,
+                )
 
         # Step 4: Add the V and W SOS constraints, block by block.
         octants = get_hyperoctant_signs(self.n_vars)
@@ -3694,18 +3751,42 @@ class JointSOSOptimizer:
                   + (f", weighted-ℓ₁ over {len(l1[0])} cross terms" if l1 else "")
                   + (", min Σ tr Q" if min_gram_trace else ""))
 
-        outcome = solve_joint_sos_direct(
-            n_terms=n_terms,
-            blocks=blocks,
-            diag_indices=diag_indices,
-            scaled_epsilon=scaled_epsilon,
-            coefficient_scale=self.coefficient_scale,
-            l1_weights_cross=l1,
-            minimize_gram_trace=min_gram_trace,
-            timeout=self.solver_timeout,
-            mosek_params=getattr(self, '_mosek_params', None),
-            verbose=self.verbose,
-        )
+        convexity_info = None
+        if self.convexity is None:
+            outcome = solve_joint_sos_direct(
+                n_terms=n_terms,
+                blocks=blocks,
+                diag_indices=diag_indices,
+                scaled_epsilon=scaled_epsilon,
+                coefficient_scale=self.coefficient_scale,
+                l1_weights_cross=l1,
+                minimize_gram_trace=min_gram_trace,
+                timeout=self.solver_timeout,
+                mosek_params=getattr(self, '_mosek_params', None),
+                verbose=self.verbose,
+            )
+        else:
+            # Same solve with the convexity blocks appended after the V/W
+            # blocks. ``outcome.grams`` comes back holding the V/W Grams only:
+            # the bundle built below is hash-bound and never sees a convexity
+            # Gram. Convexity is PROVED separately, in exact arithmetic, for
+            # the final rational function (``gf_framework.convexity.prove``).
+            from ..convexity.block import solve_with_convexity
+            outcome, convexity_info = solve_with_convexity(
+                solve_joint_sos_direct, self.convexity,
+                term_specs=term_specs, mu=mu, degree_m=degree_m,
+                solver_kwargs=dict(
+                    n_terms=n_terms,
+                    blocks=blocks,
+                    diag_indices=diag_indices,
+                    scaled_epsilon=scaled_epsilon,
+                    coefficient_scale=self.coefficient_scale,
+                    l1_weights_cross=l1,
+                    minimize_gram_trace=min_gram_trace,
+                    timeout=self.solver_timeout,
+                    mosek_params=getattr(self, '_mosek_params', None),
+                    verbose=self.verbose,
+                ))
         attempts.append(f"MOSEK_DIRECT:{outcome.status}")
 
         if outcome.status in ("optimal", "unknown_accepted"):
@@ -3735,9 +3816,13 @@ class JointSOSOptimizer:
                 parity_meta=parity_meta,
                 y_parity_meta=y_parity_meta,
             )
-            return self._apply_design_screen(packaged, start_time=start_time)
+            screened = self._apply_design_screen(packaged, start_time=start_time)
+            if convexity_info is not None:
+                screened.convexity = convexity_info
+            return screened
         if outcome.status == "infeasible":
             return JointSOSResult(
+                convexity=convexity_info,
                 feasible=False,
                 solver_status="infeasible:MOSEK_DIRECT",
                 solver_requested=self.solver,
@@ -3764,6 +3849,7 @@ class JointSOSOptimizer:
                       f"falling back to the CVXPY path")
             return None
         return JointSOSResult(
+            convexity=convexity_info,
             feasible=False,
             solver_status=f"{outcome.status}:MOSEK_DIRECT",
             solver_requested=self.solver,

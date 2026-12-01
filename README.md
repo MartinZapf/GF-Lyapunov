@@ -4,8 +4,7 @@ Generalized-form Lyapunov functions for homogeneous sliding-mode algorithms: the
 them, the exact certificates of every function in the paper, and an independent verifier.
 
 > M. Zapf, J. A. Moreno, M. Horn, *Automatic Discovery and Exact Certification of Lyapunov
-> Functions for Homogeneous Sliding-Mode Algorithms*, manuscript prepared for the International
-> Journal of Robust and Nonlinear Control (not yet published).
+> Functions for Homogeneous Sliding-Mode Algorithms*, manuscript (not yet published).
 
 Repository: https://github.com/MartinZapf/GF-Lyapunov · Licence: MIT (`LICENSE`). All
 certificates, including their Gram files, are in this repository.
@@ -48,6 +47,18 @@ Appendix B listings) to its certificate, with gains, brackets, corners, delta0, 
 sha256 and the verifier command. `MARGINS_AND_TIMINGS.md` gives margins, Gram sizes, file sizes
 and verification times with the machines they were measured on.
 
+## Convex Lyapunov functions (extension)
+
+Since December 2026 the framework can also require the Lyapunov function to be convex and prove
+the convexity in exact arithmetic (`docs/convexity.md`). The stage is opt-in and separate: the
+paper mentions it in Remark 2 only, and the certificates, the manifest and the verifier of the
+paper are unchanged. `convex/` holds two certified convex functions, for super-twisting and
+twisting at the gains of the paper; verify them with
+
+```
+python3 tools/verify_convex.py
+```
+
 ## Layout
 
 ```
@@ -63,6 +74,8 @@ verification/standalone/verify_certificate.py   the independent verifier (stdlib
 tools/verify_all.py                   run the verifier on every certificate
 tools/check_claims.py                 exact side checks (libraries, gains, evenness, Sturm, ...)
 tools/make_listing.py                 the listing of any record
+docs/convexity.md, convex/, tools/verify_convex.py
+                                      extension: convex Lyapunov functions (two certificates)
 scripts/                              certify_gain_point.py (design D, exact check X, record),
                                       round_certificate.py (short coefficients),
                                       emit_certificate_record.py (portable records),

@@ -1,0 +1,1 @@
+CONVEX CERTIFICATE VERIFIED sta k1=3/2,k2=11/10 delta0=1 degree=7 terms=10 decrease eps_certified=1.000e-04 convexity orthants=4 record=sta_sta_d1_m7_fixedV_delta1.record.json.gz

@@ -1,0 +1,10 @@
+{"comment": "U = (|x1|^(4/3) + x2^2 + x3^4)^2 expanded; convex as g(h) with g(u)=(u1+u2+u3)^2 convex nondecreasing on R+^3 and h_i convex nonnegative",
+ "weights": ["3", "2", "1"], "degree": "8",
+ "terms": [
+  {"coefficient": "1", "exponents": ["8/3", "0", "0"], "types": ["abs", "abs", "abs"]},
+  {"coefficient": "1", "exponents": ["0", "4", "0"], "types": ["abs", "abs", "abs"]},
+  {"coefficient": "1", "exponents": ["0", "0", "8"], "types": ["abs", "abs", "abs"]},
+  {"coefficient": "2", "exponents": ["4/3", "2", "0"], "types": ["abs", "abs", "abs"]},
+  {"coefficient": "2", "exponents": ["4/3", "0", "4"], "types": ["abs", "abs", "abs"]},
+  {"coefficient": "2", "exponents": ["0", "2", "4"], "types": ["abs", "abs", "abs"]}
+ ]}

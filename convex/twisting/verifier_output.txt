@@ -1,0 +1,1 @@
+CONVEX CERTIFICATE VERIFIED twisting r1=2,r2=3/2 delta0=2047/4096 degree=5 terms=6 decrease eps_certified=1.000e-06 convexity orthants=4 record=twisting_twisting_d2047_4096_m5_fixedV_delta2047_4096.record.json.gz

@@ -1,0 +1,5 @@
+{"weights": ["2", "1"], "degree": "5",
+ "terms": [
+  {"coefficient": "1", "exponents": ["5/2", "0"], "types": ["abs", "abs"]},
+  {"coefficient": "1", "exponents": ["0", "5"], "types": ["abs", "abs"]}
+ ]}

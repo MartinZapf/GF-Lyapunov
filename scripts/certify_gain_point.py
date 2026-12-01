@@ -70,6 +70,25 @@ Soundness boundaries this driver does not move
 * Nothing is written into ``artifacts/ablation/**`` without
   ``--allow-frozen-root``.
 
+Convexity (opt-in, ``--convex``; 2026-11-18)
+--------------------------------------------
+``--convex`` requires a convex Lyapunov function. D is posed with the convexity
+blocks (``JointSOSOptimizer(convexity=...)``, MOSEK_DIRECT only; such a design is
+"designed with the convexity constraint", not convex). After X PASS, EM and P
+the convexity stage (``gf_framework.convexity.stage``) proves convexity of the
+SAME rational function exactly and writes the companion
+``portable/<stem>.convex.record.json``, checked by
+``verification/standalone/verify_convex_certificate.py``. A degree counts only
+when both proofs hold (status ``certified_convex_and_emitted``); otherwise the
+ladder goes on. Without ``--degrees`` the ladder is max(r)+1 .. max(r)+10; at
+each degree the design margins ``--convex-design-epsilons`` (default 1e-4,
+1e-6, 1e-8; only ``--design-epsilon`` when that is given explicitly) are tried
+in turn, each attempt in its own directory ``m<m>_eps<e>``. The convexity
+blocks use ``ConvexityConfig()`` with ``mosek_tight=true`` unless
+``--convex-config`` says otherwise. ``--v-row
+--convex`` certifies a given function. Refused with ``--point``, ``--no-emit``
+and a non-MOSEK_DIRECT design solver. Without ``--convex`` nothing changes.
+
 Exit codes: 0 certified and emitted (or ``--no-emit``); 1 no degree passed
 X; 3 EM refused or P failed; 4 input refusal (typed, before or instead of any
 solve); 5 retired (was: emission blocked for a non-registered gain point);
@@ -917,16 +936,27 @@ def run_design(spec, verts, m, args, gate_solver) -> Tuple[Optional[object], dic
             rec["status"] = "sparsify_no_certified_support"
             return None, rec, None
     rec["n_terms_offered"] = len(terms)
+    convex_kw = {}
+    if getattr(args, "convex", False):
+        # --convex: the convexity blocks join THIS design (also the final D of
+        # --sparsify rl1, which runs on the selected support right here).
+        convex_kw["convexity"] = args.convex_config_obj
     opt = JointSOSOptimizer(
         weights_r=weights, epsilon=args.design_epsilon,
         solver=args.design_solver, strict_solver=True,
         allow_solver_fallback=False, verbose=False,
         parity_reduction=False, capture_design_grams=True,
-        design_screen="reject", design_screen_budget=args.margin_policy)
+        design_screen="reject", design_screen_budget=args.margin_policy,
+        **convex_kw)
     t0 = time.time()
     res = opt.find_lyapunov_with_dynamics(
         degree_m=m, dynamics_gf=verts.float_nominal, active_terms=list(terms),
         dynamics_gf_vertices=verts.floats if len(verts.floats) > 1 else None)
+    if convex_kw:
+        rec["convexity"] = getattr(res, "convexity", None)
+        rec["convexity_note"] = ("designed with the convexity constraint (design-level "
+                                 "diagnostics only); convexity is proved, if at all, by "
+                                 "the exact convexity stage after P")
     rec.update({
         "time_s": round(time.time() - t0, 2),
         "feasible": bool(res.feasible and res.V_gf is not None),
@@ -1379,20 +1409,32 @@ def run_plan(run, out_root, spec, verts, args, gate_solver, table,
     are written per point by :func:`finish_points`.
     """
     git_sha = (prov.get("env") or {}).get("git_sha")
+    convex = bool(getattr(args, "convex", False))
     if args.v_row:
         row = json.loads(Path(args.v_row).read_text(encoding="utf-8"))
         if row.get("system") != spec.system:
             run["refusal"] = {"kind": "v_row_system_mismatch",
                               "detail": f"{row.get('system')} vs {spec.system}"}
             return ("refused:v_row_system_mismatch", EXIT_REFUSED)
-        plan = [(int(row["degree_used"]), reconstruct_v(row))]
+        plan = [(int(row["degree_used"]), reconstruct_v(row), None)]
+    elif convex:
+        # --convex: every degree tries the design-margin ladder in turn; each
+        # attempt has its own directory and X runs at that attempt's margin.
+        plan = [(m, None, eps) for m in args.degrees
+                for eps in args.convex_epsilon_ladder]
     else:
-        plan = [(m, None) for m in args.degrees]
+        plan = [(m, None, None) for m in args.degrees]
 
-    for m, V_fixed in plan:
-        out = out_root / f"m{m}"
+    base_args = args
+    for m, V_fixed, eps_attempt in plan:
+        args = base_args if eps_attempt is None else replace_namespace(
+            base_args, design_epsilon=eps_attempt)
+        out = out_root / (f"m{m}" if eps_attempt is None
+                          else convex_attempt_dirname(m, eps_attempt))
         out.mkdir(parents=True, exist_ok=True)
         entry = {"m": m, "dir": out.name}
+        if eps_attempt is not None:
+            entry["design_epsilon"] = eps_attempt
         run["degrees"].append(entry)
         bundle = None
         try:
@@ -1407,7 +1449,10 @@ def run_plan(run, out_root, spec, verts, args, gate_solver, table,
             else:
                 epsilon = args.design_epsilon
                 print(f"[TB] m={m}: design ({args.design_solver}) over "
-                      f"{len(verts.floats)} vertices ...", flush=True)
+                      f"{len(verts.floats)} vertices"
+                      + (f", design margin {epsilon:g}, with the convexity "
+                         f"constraint" if eps_attempt is not None else "")
+                      + " ...", flush=True)
                 V, design_rec, res = run_design(spec, verts, m, args, gate_solver)
                 if V is not None and args.design_solver == "MOSEK_DIRECT":
                     bundle = persist_bundle(res, out, m, spec, verts, args)
@@ -1416,6 +1461,10 @@ def run_plan(run, out_root, spec, verts, args, gate_solver, table,
             entry["design"] = {k: design_rec.get(k) for k in
                                ("stage_label", "status", "feasible",
                                 "solver_status", "n_terms", "time_s")}
+            if convex and V_fixed is None:
+                cinfo = design_rec.get("convexity") or {}
+                entry["design"]["convexity"] = {
+                    k: cinfo.get(k) for k in ("status", "eps_h_star", "eps_h")}
             if V is None:
                 print(f"[TB] m={m}: no design ({design_rec.get('status')})",
                       flush=True)
@@ -1507,8 +1556,170 @@ def run_plan(run, out_root, spec, verts, args, gate_solver, table,
             run["P"] = run_p(out, emission, args.p_python)
             if run["P"].get("verdict") != "VERIFIED":
                 return ("emitted_but_P_failed", EXIT_EM_REFUSED)
-        return ("certified_and_emitted", EXIT_OK)
+        if not convex:
+            return ("certified_and_emitted", EXIT_OK)
+        stage = convexity_stage(entry, out, out_root, emission, args)
+        if stage.get("status") == "certified_convex":
+            run["convexity"] = stage
+            run["design_epsilon_used"] = epsilon
+            return ("certified_convex_and_emitted", EXIT_OK)
+        # The decrease proof of this attempt stands on its own, but the run
+        # asks for both proofs: move the attempt's results into its entry and
+        # go on with the ladder.
+        entry["decrease_certified"] = {k: run.pop(k, None) for k in
+                                       ("emission", "P")}
+        for key in ("certified_degree", "stage_label", "citable_chain"):
+            run.pop(key, None)
+    if convex:
+        return convex_not_certified(run)
     return ("not_certified", EXIT_NOT_CERTIFIED)
+
+
+# ---------------------------------------------------------------------------
+# Convexity (opt-in, --convex)
+# ---------------------------------------------------------------------------
+
+#: Design margins tried at each degree under --convex (the PID-like loop has
+#: no design with the convexity constraint at 1e-4 but has one at 1e-6).
+DEFAULT_CONVEX_DESIGN_EPSILONS = (1e-4, 1e-6, 1e-8)
+#: Automatic degree ladder under --convex without --degrees: max(r)+1 .. max(r)+N.
+CONVEX_AUTO_DEGREES = 10
+
+
+def convex_attempt_dirname(m: int, eps: float) -> str:
+    """``m<m>_eps<e>``: one directory per (degree, design margin) attempt."""
+    return f"m{m}_eps{eps:g}"
+
+
+def _rel_to(path, root: Path):
+    try:
+        return Path(path).resolve().relative_to(Path(root).resolve()).as_posix()
+    except (ValueError, TypeError):
+        return path
+
+
+def convexity_stage(entry: dict, out: Path, out_root: Path, emission: dict,
+                    args) -> dict:
+    """The exact convexity proof of the emitted function and its companion
+    record (``gf_framework.convexity.stage``); recorded in ``entry``."""
+    from gf_framework.convexity.stage import run_convexity_stage  # noqa: PLC0415
+
+    rec = out / "portable" / emission["record"]
+    print(f"[TB] m={entry['m']}: decrease proved; exact convexity proof of the "
+          f"same function ...", flush=True)
+    try:
+        res = run_convexity_stage(rec, max_k=args.convex_max_k,
+                                  verifier_python=args.p_python or sys.executable)
+    except Exception as exc:  # noqa: BLE001 - recorded; the ladder goes on
+        import traceback  # noqa: PLC0415
+        res = {"status": "convexity_stage_error",
+               "error": f"{type(exc).__name__}: {exc}"[:2000],
+               "traceback": traceback.format_exc()[-4000:]}
+    for key in ("decrease_record", "companion", "refusal_file"):
+        if key in res:
+            res[key] = _rel_to(res[key], out_root)
+    if isinstance(res.get("removed_stale"), list):
+        res["removed_stale"] = [_rel_to(p, out_root) for p in res["removed_stale"]]
+    if isinstance(res.get("verifier"), dict) and "log" in res["verifier"]:
+        res["verifier"]["log"] = _rel_to(res["verifier"]["log"], out_root)
+    entry["convexity_stage"] = res
+    if res.get("status") == "certified_convex":
+        print(f"[TB] m={entry['m']}: certified convex "
+              f"({(res.get('verifier') or {}).get('line')})", flush=True)
+    else:
+        print(f"[TB] m={entry['m']}: convexity NOT proved "
+              f"({res.get('status')}; prover {res.get('prover_status')})", flush=True)
+    return res
+
+
+def run_convex_plan_with_scaling(run, out_root, spec, verts, args, gate_solver,
+                                 table, match_reason, env_path, prov
+                                 ) -> Tuple[str, int]:
+    """``--convex`` with ``--convex-scaling auto``: degree by degree, first the
+    original coordinates (:func:`run_plan` on that one degree), then, if they
+    did not give both proofs, the exactly equivalent scaled copy of the system
+    (``scripts/_convex_scaled_route.py``). The first degree with both proofs
+    wins. A result of the scaled route has its own status,
+    ``certified_convex_via_scaling_and_emitted``: its decrease record is about
+    the scaled system, and the companion's ``scaling_equivalence`` section,
+    re-checked by the wrapper verifier, carries it to the original one.
+    """
+    import _convex_scaled_route as scaled  # noqa: PLC0415
+
+    for m in list(args.degrees):
+        one = replace_namespace(args, degrees=[m])
+        status, code = run_plan(run, out_root, spec, verts, one, gate_solver,
+                                table, match_reason, env_path, prov)
+        if code != EXIT_NOT_CERTIFIED:
+            if code == EXIT_OK:
+                # run_plan runs once per degree: a failed earlier degree left
+                # its "missing" explanation behind, which this result voids.
+                _clear_convex_missing(run)
+            return status, code
+        try:
+            res = scaled.run_scaled_attempt(
+                sys.modules[__name__], spec=spec, verts=verts, args=args, m=m,
+                out_root=out_root, gate_solver=gate_solver)
+        except Exception as exc:  # noqa: BLE001 - recorded; the ladder goes on
+            import traceback  # noqa: PLC0415
+            res = {"m": m, "route": "scaled", "status": "scaled_route_error",
+                   "error": f"{type(exc).__name__}: {exc}"[:2000],
+                   "traceback": traceback.format_exc()[-4000:]}
+        run.setdefault("scaled_attempts", []).append(res)
+        print(f"[TB] m={m}: scaled route: {res.get('status')}"
+              + (f" ({res.get('detail')})" if res.get("detail") else ""), flush=True)
+        if res.get("status") == "certified_convex":
+            run["certified_degree"] = m
+            # The same keys as on the direct route, taken from the nested run
+            # (the scaled system's decrease record); run["scaling"] marks that
+            # the decrease record is about the scaled system.
+            scaled_rec = res.get("scaled") or {}
+            run["stage_label"] = scaled_rec.get("stage_label")
+            run["citable_chain"] = scaled_rec.get("citable_chain")
+            run["scaling"] = res
+            _clear_convex_missing(run)
+            print(f"[TB] m={m}: {(res.get('verifier') or {}).get('line')}",
+                  flush=True)
+            return ("certified_convex_via_scaling_and_emitted", EXIT_OK)
+    return convex_not_certified(run)
+
+
+def _clear_convex_missing(run: dict) -> None:
+    """Remove the explanation of a failed attempt once a later one certified."""
+    convex = run.get("convex")
+    if isinstance(convex, dict):
+        convex.pop("missing", None)
+
+
+def convex_not_certified(run: dict) -> Tuple[str, int]:
+    """No attempt gave both proofs: name the part that was missing."""
+    entries = run.get("degrees") or []
+    v_row = bool((run.get("args") or {}).get("v_row"))
+    if any("convexity_stage" in e for e in entries):
+        missing = "convexity_proof_missing"
+    elif any("exact" in e for e in entries):
+        missing = "decrease_proof_missing"
+    else:
+        missing = "no_design_with_convexity_constraint"
+    text = {
+        "convexity_proof_missing": "the decrease was proved for at least one "
+                                   "attempt, the exact convexity proof was not",
+        "decrease_proof_missing": (
+            "X did not prove the decrease of the fixed function of --v-row "
+            "(no design was made)" if v_row else
+            "designs with the convexity constraint were found, X did not "
+            "prove the decrease of any"),
+        "no_design_with_convexity_constraint": "no design with the convexity "
+                                               "constraint at any degree and "
+                                               "design margin tried",
+    }[missing]
+    scaled = run.get("scaled_attempts") or []
+    if scaled:
+        text += ("; scaled route: %d attempt(s) (%s)" % (
+            len(scaled), ", ".join(f"m={a.get('m')}: {a.get('status')}"
+                                   for a in scaled)))
+    run.setdefault("convex", {})["missing"] = text
+    return (f"not_certified_convex:{missing}", EXIT_NOT_CERTIFIED)
 
 
 # ---------------------------------------------------------------------------
@@ -1550,6 +1761,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--degrees", type=int, nargs="+", default=None,
                     help="degree ladder m ...; the first degree that passes X wins")
     ap.add_argument("--design-epsilon", type=float, default=DEFAULT_DESIGN_EPSILON,
+                    action=_StoreMarkExplicit,
                     help="design margin; X runs at the same margin, because D's "
                          "bundle witnesses exactly the margin it subtracted "
                          "(default %(default)g)")
@@ -1597,7 +1809,127 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--check-only", action="store_true",
                     help="validate the gain point, guard R6 and the dynamics, "
                          "write plan.json, and stop before any solve")
+    ap.add_argument("--convex", action="store_true",
+                    help="require a CONVEX Lyapunov function: design with the "
+                         "convexity constraint (MOSEK_DIRECT), then after X, EM "
+                         "and P prove convexity of the same function exactly and "
+                         "write portable/<stem>.convex.record.json; a degree "
+                         "counts only with both proofs")
+    ap.add_argument("--convex-config", default=None, metavar="JSON",
+                    help="with --convex: a JSON object of ConvexityConfig fields "
+                         "(margin, eps_mode, eps_h, max_fraction, max_cap, "
+                         "multiplier_k, orthants, mosek_tight); the CLI default "
+                         "is ConvexityConfig() with mosek_tight=true")
+    ap.add_argument("--convex-max-k", type=int, default=2,
+                    help="with --convex: largest multiplier power k of the exact "
+                         "convexity prover (default %(default)s)")
+    ap.add_argument("--convex-design-epsilons", type=float, nargs="+",
+                    default=None,
+                    help="with --convex: design margins tried in turn at each "
+                         "degree (default 1e-4 1e-6 1e-8, or only "
+                         "--design-epsilon when that is given)")
+    ap.add_argument("--convex-scaling", choices=("auto", "off"), default="auto",
+                    help="with --convex: 'auto' (default) tries, at each degree "
+                         "where the original coordinates do not give both "
+                         "proofs, an exactly equivalent scaled copy of the "
+                         "system with an automatically chosen parameter "
+                         "(scripts/_convex_scaled_route.py); 'off' never does")
+    ap.add_argument("--convex-scaling-c", default=None, metavar="RATIONAL",
+                    help="with --convex: use this scaling parameter instead of "
+                         "the automatic choice")
     return ap
+
+
+class _StoreMarkExplicit(argparse.Action):
+    """``store`` that also notes that the option was given on the command line
+    (``--convex`` uses only an explicit ``--design-epsilon``). The mark is
+    removed in ``main`` before ``run["args"]`` is taken."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        setattr(namespace, self.dest, values)
+        setattr(namespace, f"_{self.dest}_explicit", True)
+
+
+def prepare_convex(args, verts) -> dict:
+    """Validate the --convex options and set the ladders (refusals typed)."""
+    if not args.convex:
+        for flag, value, default in (("--convex-config", args.convex_config, None),
+                                     ("--convex-design-epsilons",
+                                      args.convex_design_epsilons, None),
+                                     ("--convex-max-k", args.convex_max_k, 2),
+                                     ("--convex-scaling", args.convex_scaling, "auto"),
+                                     ("--convex-scaling-c", args.convex_scaling_c, None)):
+            if value != default:
+                raise TBRefusal("bad_usage", f"{flag} needs --convex")
+        return {}
+    from gf_framework.convexity.block import ConvexityConfig  # noqa: PLC0415
+
+    try:
+        raw = json.loads(args.convex_config) if args.convex_config else {}
+        if not isinstance(raw, dict):
+            raise ValueError("the top level must be a JSON object")
+        # The CLI's default differs from ConvexityConfig() in one field:
+        # mosek_tight (interior-point accuracy 1e-12 on the joint solve). The
+        # PID-like loop B (5, 10, 2) at delta0 = 1 has no design at any degree
+        # 4..13 and margin 1e-4..1e-8 without it (eps_H* ~ -1e-6, a numerical
+        # artefact) and certifies at degree 7 with it; the other A1 points
+        # certify at the same degree either way (WP3, 2026-11-18).
+        raw = {"mosek_tight": True, **raw}
+        args.convex_config_obj = ConvexityConfig.from_any(raw)
+    except (ValueError, TypeError) as exc:
+        raise TBRefusal("bad_convex_config", f"--convex-config: {exc}") from exc
+    if args.convex_max_k < 0:
+        raise TBRefusal("bad_usage", "--convex-max-k must be >= 0")
+    if args.convex_design_epsilons:
+        ladder = [float(e) for e in args.convex_design_epsilons]
+        source = "--convex-design-epsilons"
+    elif getattr(args, "_design_epsilon_explicit", False):
+        ladder = [float(args.design_epsilon)]
+        source = "--design-epsilon (given explicitly)"
+    else:
+        ladder = list(DEFAULT_CONVEX_DESIGN_EPSILONS)
+        source = "default"
+    if any(not (e > 0) for e in ladder):
+        raise TBRefusal("bad_usage", "design margins must be positive")
+    # One attempt directory per (degree, margin), named with %g: two margins
+    # that print alike would share (and overwrite) one directory. Keep the
+    # first of each and record the others.
+    seen: Dict[str, float] = {}
+    removed = []
+    for e in ladder:
+        key = convex_attempt_dirname(0, e)
+        if key in seen:
+            removed.append({"design_epsilon": e, "same_directory_as": seen[key]})
+        else:
+            seen[key] = e
+    ladder = list(seen.values())
+    args.convex_epsilon_ladder = ladder
+    auto = False
+    if not args.v_row and not args.degrees:
+        lo = max(int(r) for r in verts.weights_r) + 1
+        args.degrees = list(range(lo, lo + CONVEX_AUTO_DEGREES))
+        auto = True
+    info = {"config": args.convex_config_obj.as_dict(),
+            "prover_max_k": args.convex_max_k,
+            "degree_ladder": None if args.v_row else list(args.degrees),
+            "degree_ladder_automatic": auto,
+            "design_epsilon_ladder": None if args.v_row else ladder,
+            "design_epsilon_ladder_source": None if args.v_row else source,
+            "design_epsilon_ladder_duplicates_removed": (
+                None if args.v_row else removed),
+            "scaling": ("off" if (args.v_row or args.sparsify) else args.convex_scaling),
+            "wording": "certified convex = decrease record verified by "
+                       "verify_certificate.py AND convexity record verified by "
+                       "verify_convexity.py for the identical function, checked "
+                       "by verify_convex_certificate.py"}
+    if args.v_row:
+        print("[TB] --convex: fixed function (--v-row); X, EM, P, then the exact "
+              "convexity proof", flush=True)
+    else:
+        print(f"[TB] --convex: degree ladder {args.degrees}"
+              f"{' (automatic: max(r)+1 .. max(r)+%d)' % CONVEX_AUTO_DEGREES if auto else ''}"
+              f"; design margins {ladder} per degree ({source})", flush=True)
+    return info
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -1615,13 +1947,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "MOSEK" if args.design_solver == "MOSEK_DIRECT" else "CLARABEL")
 
     prov = provenance(argv)
+    design_epsilon_explicit = vars(args).pop("_design_epsilon_explicit", False)
     run = {"schema": "certify_gain_point/1", "provenance": prov,
            "args": vars(args).copy(), "degrees": [], "status": None}
+    args._design_epsilon_explicit = design_epsilon_explicit
     run_path = out_root / "run.json"
     env_path = out_root / "env.json"
     write_json(env_path, prov["env"])
 
     def finish(status: str, code: int) -> int:
+        if code == EXIT_OK and status.startswith("certified"):
+            _clear_convex_missing(run)
         run["status"] = status
         run["exit_code"] = code
         write_json(run_path, run)
@@ -1632,7 +1968,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.v_row and args.sparsify:
             raise TBRefusal("bad_usage", "--sparsify needs a design; it cannot "
                                          "be combined with --v-row")
-        if not args.v_row and not args.degrees:
+        if args.convex:
+            if args.point:
+                raise TBRefusal("bad_usage", "--convex cannot be combined with "
+                                             "--point (two-point mode)")
+            if args.no_emit:
+                raise TBRefusal("bad_usage", "--convex needs the emitted record "
+                                             "(the convexity proof is about its "
+                                             "function); drop --no-emit")
+            if not args.v_row and args.design_solver != "MOSEK_DIRECT":
+                raise TBRefusal("bad_usage", "--convex needs --design-solver "
+                                             "MOSEK_DIRECT: the convexity blocks "
+                                             "exist only in that encoding")
+        if not args.v_row and not args.degrees and not args.convex:
             raise TBRefusal("bad_usage", "--degrees is required without --v-row")
         if args.v_row and args.epsilon is None:
             args.epsilon = args.design_epsilon
@@ -1688,6 +2036,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                   f"dynamics; registry match: {table or 'none'} ({match_reason}); "
                   f"EM route: {table or EXACT_RECORD_ROUTE}",
                   flush=True)
+        convex_info = prepare_convex(args, verts)
+        if args.convex:
+            run["convex"] = convex_info
         if args.check_only:
             write_json(out_root / "plan.json", run)
             return finish("checked_only", EXIT_OK)
@@ -1704,9 +2055,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return finish(f"refused:{exc.kind}", EXIT_REFUSED)
 
     try:
-        status, code = run_plan(run, out_root, spec, verts, args,
-                                gate_solver, table, match_reason, env_path,
-                                prov, members=members)
+        if (args.convex and args.convex_scaling == "auto" and not args.v_row
+                and not args.sparsify and not members):
+            status, code = run_convex_plan_with_scaling(
+                run, out_root, spec, verts, args, gate_solver, table,
+                match_reason, env_path, prov)
+        else:
+            status, code = run_plan(run, out_root, spec, verts, args,
+                                    gate_solver, table, match_reason, env_path,
+                                    prov, members=members)
     except Exception as exc:  # noqa: BLE001 - recorded, then re-raised
         import traceback  # noqa: PLC0415
         run["error"] = {"type": type(exc).__name__,

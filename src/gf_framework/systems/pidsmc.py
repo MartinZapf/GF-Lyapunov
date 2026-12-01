@@ -8,6 +8,12 @@ From Pérez-Ventura et al. (2021):
     ẋ₂ = -k₁⌈x₁⌋^(1/3) - k₂⌈x₂⌋^(1/2) + x₃ + disturbance
     ẋ₃ = -k₃⌈x₁⌋^0  (discontinuous integral)
 
+In this form x₃ is the integrator state and the disturbance is matched (second equation).
+The certificates use the equivalent form in which x₃ is the integrator state plus the
+disturbance: the second equation then has no disturbance, and the slope of the disturbance
+enters the third one, ẋ₃ ∈ -k₃⌈x₁⌋^0 + [-δ₀, δ₀] (disturbance channel 2, zero-indexed; the
+records name it in their field ``channel``). The methods below return the nominal dynamics.
+
 This is r-homogeneous with:
     - weights r = (3, 2, 1)
     - degree κ = -1
